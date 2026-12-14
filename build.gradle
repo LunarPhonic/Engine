@@ -1,0 +1,106 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+group = 'com.github.ZSolarDev'
+version = '1.0.0'
+
+repositories {
+    mavenCentral()
+}
+
+ext {
+    junitVersion = '5.10.2'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+configurations { ortCuda; ortDml }
+
+dependencies {
+    implementation('com.microsoft.onnxruntime:onnxruntime:1.26.0')
+    ortCuda('com.microsoft.onnxruntime:onnxruntime_gpu:1.26.0')
+    ortDml('io.github.eduramiba:onnxruntime-directml:1.26.0')
+
+    testImplementation("org.junit.jupiter:junit-jupiter-api:${junitVersion}")
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:${junitVersion}")
+    testRuntimeOnly('org.junit.platform:junit-platform-launcher')
+}
+
+tasks.register('ortNatives', Sync) {
+    into layout.buildDirectory.dir('natives')
+    [cuda: configurations.ortCuda, dml: configurations.ortDml].each { name, cfg ->
+        from({ cfg.collect { zipTree(it) } }) {
+            include 'ai/onnxruntime/native/win-x64/*.dll'
+            eachFile { f -> f.relativePath = new RelativePath(true, name, f.name) }
+            includeEmptyDirs = false
+        }
+    }
+}
+
+// All of this for cuda, man..
+def wheelDir = new File(gradle.gradleUserHomeDir, 'nvidia-wheels')
+def py = 'https://files.pythonhosted.org/packages'
+def wheels = [
+        "$py/30/a5/a515b7600ad361ea14bfa13fb4d6687abf500adc270f19e89849c0590492/nvidia_cuda_runtime_cu12-12.8.90-py3-none-win_amd64.whl":
+        'c0c6027f01505bfed6c3b21ec546f69c687689aad5f1a377554bc6ca4aa993a8',
+        "$py/74/65/d9db5b0754559f6ed279c4a6cf1192dbf581f7d01e5d3d2882f577936049/nvidia_cublas_cu12-12.8.5.5-py3-none-win_amd64.whl":
+        '1e272895b82946b4db6f592d9080291fb60f78c9fe253a5c71ba5ebb74864c3e',
+        "$py/7d/ec/ce1629f1e478bb5ccd208986b5f9e0316a78538dd6ab1d0484f012f8e2a1/nvidia_cufft_cu12-11.3.3.83-py3-none-win_amd64.whl":
+        '7a64a98ef2a7c47f905aaf8931b69a3a43f27c55530c698bb2ed7c75c0b42cb7',
+        "$py/8f/62/235d0764e5c8038a4c419b733fbe6c939b2122e576f4ebd0e5413f1138fe/nvidia_cudnn_cu12-9.26.1.1-py3-none-win_amd64.whl":
+        '2851d729c89d6fbc18c8ce3915ec9fc82cea321beb951cc1a532aca05be3c2f6'
+]
+
+def sha256 = { File f ->
+    def md = java.security.MessageDigest.getInstance('SHA-256')
+    f.eachByte(1 << 20) { buf, n -> md.update(buf, 0, n) }
+    md.digest().encodeHex().toString()
+}
+
+tasks.register('downloadCuda') {
+    outputs.files(wheels.keySet().collect { new File(wheelDir, it.toString().tokenize('/').last()) })
+    doLast {
+        wheelDir.mkdirs()
+        wheels.each { url, hash ->
+            def f = new File(wheelDir, url.toString().tokenize('/').last())
+            if (f.exists() && sha256(f) == hash) return
+            println "Downloading ${f.name}..."
+            new URL(url.toString()).withInputStream { input -> f.withOutputStream { it << input } }
+            if (sha256(f) != hash) throw new GradleException("Bad download: ${f.name}")
+        }
+    }
+}
+
+tasks.named('ortNatives') {
+    dependsOn 'downloadCuda'
+    from({ tasks.downloadCuda.outputs.files.collect { zipTree(it) } }) {
+        include 'nvidia/*/bin/*.dll'
+        eachFile { f -> f.relativePath = new RelativePath(true, 'cuda', f.name) }
+        includeEmptyDirs = false
+    }
+}
+
+// Natives are not tied to 'classes', so a release build never downloads them.
+// Run "gradlew ortNatives" when you need the DLLs locally.
+
+test {
+    useJUnitPlatform()
+}
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            from components.java
+        }
+    }
+}
