@@ -1,6 +1,6 @@
 package com.zsd.lunarphonic.format.nnsvs;
 
-import com.zsd.lunarphonic.devkit.format.lab.Lab;
+import com.zsd.lunarphonic.format.lab.Lab;
 
 public class NNSVSEntry {
     public String wav;

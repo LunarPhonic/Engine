@@ -1,7 +1,7 @@
 package com.zsd.lunarphonic.format.nnsvs;
 
-import com.zsd.lunarphonic.devkit.format.FormatUtils;
-import com.zsd.lunarphonic.devkit.format.lab.LabReader;
+import com.zsd.lunarphonic.format.FormatUtils;
+import com.zsd.lunarphonic.format.lab.LabReader;
 
 import java.nio.file.Files;
 import java.nio.file.Path;

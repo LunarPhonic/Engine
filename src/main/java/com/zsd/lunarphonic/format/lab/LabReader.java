@@ -1,6 +1,6 @@
 package com.zsd.lunarphonic.format.lab;
 
-import com.zsd.lunarphonic.devkit.format.FormatUtils;
+import com.zsd.lunarphonic.format.FormatUtils;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
