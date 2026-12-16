@@ -1,5 +1,6 @@
 package com.zsd.lunarphonic.format.nnsvs;
 
+import com.zsd.lunarphonic.audio.Audio;
 import com.zsd.lunarphonic.format.FormatUtils;
 import com.zsd.lunarphonic.format.lab.LabReader;
 
@@ -30,7 +31,7 @@ public class NNSVSReader {
                             validLabs.add(lab);
                     for (String labName : validLabs) {
                         String name = FormatUtils.fileName(labName);
-                        finalNNSVS.put(name, new NNSVSEntry(name + ".wav", LabReader.readLabFromFile(path.resolve("lab").resolve(labName))));
+                        finalNNSVS.put(name, new NNSVSEntry(Audio.readAudio(path.resolve("wav").resolve(name + ".wav").toFile()), LabReader.readLabFromFile(path.resolve("lab").resolve(labName))));
                     }
                 }
             }

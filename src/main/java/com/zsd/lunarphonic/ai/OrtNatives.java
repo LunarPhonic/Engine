@@ -1,5 +1,8 @@
 package com.zsd.lunarphonic.ai;
 
+import ai.onnxruntime.OrtException;
+import ai.onnxruntime.OrtSession;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -20,12 +23,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 public final class OrtNatives {
-    public enum Backend { CUDA, DIRECTML, CPU }
-
-    @FunctionalInterface
-    public interface Progress {
-        void update(String file, long doneBytes, long totalBytes);
-    }
+    public static OrtBackend backend;
 
     private static final String ORT_VERSION = "1.26.0";
 
@@ -53,8 +51,7 @@ public final class OrtNatives {
             new Archive(PY + "8f/62/235d0764e5c8038a4c419b733fbe6c939b2122e576f4ebd0e5413f1138fe/nvidia_cudnn_cu12-9.26.1.1-py3-none-win_amd64.whl",
                     "2851d729c89d6fbc18c8ce3915ec9fc82cea321beb951cc1a532aca05be3c2f6", NVIDIA_DLL));
 
-    private static final List<Archive> DML = List.of(
-            new Archive(MAVEN + "io/github/eduramiba/onnxruntime-directml/" + ORT_VERSION
+    private static final List<Archive> DML = List.of(new Archive(MAVEN + "io/github/eduramiba/onnxruntime-directml/" + ORT_VERSION
                     + "/onnxruntime-directml-" + ORT_VERSION + ".jar", null, ORT_DLL));
 
     private OrtNatives() {}
@@ -65,40 +62,54 @@ public final class OrtNatives {
         return base.resolve("LunarPhonic").resolve("natives").resolve(ORT_VERSION);
     }
 
-    public static Backend select() {
-        return select(defaultRoot(), (file, done, total) -> { });
+    public static OrtSession.SessionOptions prepSessionOptions() throws OrtException {
+        OrtSession.SessionOptions options = new OrtSession.SessionOptions();
+        switch (OrtNatives.backend) {
+            case CUDA -> options.addCUDA(0);
+            case DIRECTML -> {
+                options.setMemoryPatternOptimization(false);
+                options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL);
+                options.addDirectML(0);
+            }
+            case CPU -> {}
+        }
+        return options;
     }
 
-    public static Backend select(Progress progress) {
-        return select(defaultRoot(), progress);
+    public static OrtBackend select() {
+        return backend = select(defaultRoot(), (file, done, total) -> {});
     }
 
-    public static Backend select(Path nativesRoot) {
-        return select(nativesRoot, (file, done, total) -> { });
+    public static OrtBackend select(OrtSelectProgress progress) {
+        return backend =  select(defaultRoot(), progress);
     }
 
-    public static synchronized Backend select(Path nativesRoot, Progress progress) {
+    public static OrtBackend select(Path nativesRoot) {
+        return backend =  select(nativesRoot, (file, done, total) -> {});
+    }
+
+    public static synchronized OrtBackend select(Path nativesRoot, OrtSelectProgress progress) {
         String os = System.getProperty("os.name").toLowerCase(Locale.ROOT);
         if (!os.startsWith("windows") || !System.getProperty("os.arch").equals("amd64")) {
-            return Backend.CPU;
+            return backend = OrtBackend.CPU;
         }
         Path root = nativesRoot.toAbsolutePath();
         try {
             if (hasNvidiaDriver()) {
                 install(root, "cuda", CUDA, progress);
                 if (loadCuda(root.resolve("cuda"))) {
-                    return use(root.resolve("cuda"), Backend.CUDA);
+                    return backend = use(root.resolve("cuda"), OrtBackend.CUDA);
                 }
             }
             install(root, "dml", DML, progress);
-            return use(root.resolve("dml"), Backend.DIRECTML);
+            return backend = use(root.resolve("dml"), OrtBackend.DIRECTML);
         } catch (IOException e) {
             System.getLogger(OrtNatives.class.getName()).log(System.Logger.Level.WARNING, "GPU libraries unavailable, using CPU", e);
-            return Backend.CPU;
+            return backend = OrtBackend.CPU;
         }
     }
 
-    private static Backend use(Path dir, Backend backend) {
+    private static OrtBackend use(Path dir, OrtBackend backend) {
         System.setProperty("onnxruntime.native.path", dir.toString());
         return backend;
     }
@@ -113,17 +124,40 @@ public final class OrtNatives {
     }
 
     private static boolean loadCuda(Path dir) {
-        try {
-            for (String lib : List.of("cudart64_12", "cublasLt64_12", "cublas64_12", "cufft64_11", "cudnn64_9")) {
+        try (var files = Files.list(dir)) {
+            for (String lib : List.of("cudart64_12", "cublasLt64_12", "cublas64_12", "cufft64_11")) {
                 System.load(dir.resolve(lib + ".dll").toString());
             }
+
+            var pending = new java.util.ArrayList<>(files.filter(p -> {
+                String name = p.getFileName().toString().toLowerCase(Locale.ROOT);
+                return name.startsWith("cudnn") && name.endsWith(".dll");
+            }).toList());
+            if (pending.isEmpty()) return false;
+
+            // Keep going while each pass loads at least one more.
+            while (pending.removeIf(OrtNatives::tryLoad) && !pending.isEmpty()) {}
+
+            if (!pending.isEmpty()) {
+                System.getLogger(OrtNatives.class.getName())
+                        .log(System.Logger.Level.WARNING, "Could not load: " + pending);
+            }
+            return pending.isEmpty();
+        } catch (IOException | UnsatisfiedLinkError e) {
+            return false;
+        }
+    }
+
+    private static boolean tryLoad(Path dll) {
+        try {
+            System.load(dll.toString());
             return true;
         } catch (UnsatisfiedLinkError e) {
             return false;
         }
     }
 
-    private static void install(Path root, String name, List<Archive> archives, Progress progress) throws IOException {
+    private static void install(Path root, String name, List<Archive> archives, OrtSelectProgress progress) throws IOException {
         Path dir = Files.createDirectories(root.resolve(name));
         try (FileChannel channel = FileChannel.open(root.resolve(name + ".lock"),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -145,7 +179,7 @@ public final class OrtNatives {
         }
     }
 
-    private static void download(Archive archive, Path target, Progress progress) throws IOException {
+    private static void download(Archive archive, Path target, OrtSelectProgress progress) throws IOException {
         String algorithm = archive.sha256() != null ? "SHA-256" : "SHA-1";
         String expected = archive.sha256() != null ? archive.sha256() : fetchText(archive.url() + ".sha1");
 

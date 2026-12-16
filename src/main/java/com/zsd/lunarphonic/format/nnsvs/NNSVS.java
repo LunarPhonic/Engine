@@ -12,7 +12,7 @@ public class NNSVS extends HashMap<String,NNSVSEntry> {
     @Override public String toString() {
         String res = "{\n";
         for (String key : keySet())
-            res += "  " + key + ": {\n    wav: " + get(key).wav + "\n    lab: " + stringifyLab(get(key).lab) + "\n  },\n";
+            res += "  " + key + ": {\n    wav: wav/" + key + ".wav\n    lab: " + stringifyLab(get(key).lab) + "\n  },\n";
         res += "}";
         return res;
     }
