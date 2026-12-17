@@ -44,4 +44,9 @@ public class FormatUtils {
         int dot = file.lastIndexOf('.');
         return dot >= 0 ? file.substring(0, dot) : file;
     }
+
+    public static void makrDir(Path path) throws IOException {
+        if (!Files.exists(path))
+            Files.createDirectory(path);
+    }
 }

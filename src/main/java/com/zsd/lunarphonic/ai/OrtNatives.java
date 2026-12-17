@@ -65,13 +65,15 @@ public final class OrtNatives {
     public static OrtSession.SessionOptions prepSessionOptions() throws OrtException {
         OrtSession.SessionOptions options = new OrtSession.SessionOptions();
         switch (OrtNatives.backend) {
-            case CUDA -> options.addCUDA(0);
-            case DIRECTML -> {
+            case CUDA:
+                options.addCUDA(0);
+                break;
+            case DIRECTML:
                 options.setMemoryPatternOptimization(false);
                 options.setExecutionMode(OrtSession.SessionOptions.ExecutionMode.SEQUENTIAL);
                 options.addDirectML(0);
-            }
-            case CPU -> {}
+                break;
+            case CPU:
         }
         return options;
     }
@@ -97,9 +99,8 @@ public final class OrtNatives {
         try {
             if (hasNvidiaDriver()) {
                 install(root, "cuda", CUDA, progress);
-                if (loadCuda(root.resolve("cuda"))) {
+                if (loadCuda(root.resolve("cuda")))
                     return backend = use(root.resolve("cuda"), OrtBackend.CUDA);
-                }
             }
             install(root, "dml", DML, progress);
             return backend = use(root.resolve("dml"), OrtBackend.DIRECTML);

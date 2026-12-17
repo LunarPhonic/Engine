@@ -14,4 +14,5 @@ module com.zsd.lunarphonic {
     exports com.zsd.lunarphonic.audio;
     exports com.zsd.lunarphonic.audio.dsp;
     exports com.zsd.lunarphonic.audio.dsp.processes;
+    exports com.zsd.lunarphonic.linguistics;
 }

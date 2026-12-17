@@ -6,7 +6,7 @@ import java.util.HashMap;
 
 public class NNSVS extends HashMap<String,NNSVSEntry> {
     private String stringifyLab(Lab lab) {
-        return lab.toString().replace("\n", "\n    ").replace("        }", "    }");
+        return lab.toString().replace("\n", "\n    ").replace("        }", "    }").replaceFirst(lab.name(), "lab/" + lab.name() + ".lab");
     }
 
     @Override public String toString() {
